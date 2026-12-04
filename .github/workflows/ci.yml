@@ -1,0 +1,56 @@
+name: CI
+
+# Runs on every push and pull request: restore -> build (Release) -> test -> publish artifact.
+on:
+  push:
+    branches: [main, develop, "feature/**"]
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore NuGet packages
+        run: dotnet restore EventManagement.sln
+
+      - name: Build (Release)
+        run: dotnet build EventManagement.sln --configuration Release --no-restore
+
+      - name: Run unit tests (fails the workflow on any failure)
+        run: >
+          dotnet test EventManagement.sln --configuration Release --no-build
+          --logger "trx;LogFileName=test-results.trx"
+          --collect:"XPlat Code Coverage" --results-directory ./TestResults
+
+      - name: Upload test results and coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults/**
+          if-no-files-found: ignore
+
+      - name: Publish API
+        if: github.event_name == 'push'
+        run: dotnet publish src/EventManagement.Api --configuration Release --no-build --output ./publish
+
+      - name: Upload published app
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: eventmanagement-api
+          path: ./publish

@@ -1,0 +1,62 @@
+name: Deploy to Azure
+
+# Builds, tests and deploys to Azure App Service whenever main changes (or on manual trigger).
+# One-time setup is described in docs/AZURE_DEPLOYMENT.md:
+#   Secret   AZURE_WEBAPP_PUBLISH_PROFILE  - contents of the web app's publish profile (.PublishSettings)
+#   Variable AZURE_WEBAPP_NAME             - the globally-unique name of your App Service
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet restore EventManagement.sln
+      - run: dotnet build EventManagement.sln --configuration Release --no-restore
+      - run: dotnet test EventManagement.sln --configuration Release --no-build
+      - run: dotnet publish src/EventManagement.Api --configuration Release --no-build --output ./publish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webapp
+          path: ./publish
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: production            # add required reviewers under Settings > Environments for protection
+      url: https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: webapp
+          path: ./publish
+
+      - name: Deploy to Azure Web App
+        id: deploy
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          package: ./publish
+
+      - name: Smoke test /health
+        run: |
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" "https://${{ vars.AZURE_WEBAPP_NAME }}.azurewebsites.net/health" || true)
+            echo "attempt $i -> HTTP $code"; [ "$code" = "200" ] && exit 0; sleep 15
+          done
+          echo "Health check failed" && exit 1
