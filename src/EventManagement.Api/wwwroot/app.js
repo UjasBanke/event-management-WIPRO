@@ -2,8 +2,7 @@
    All dynamic text is inserted with textContent (via h()), so user input can never inject HTML. */
 'use strict';
 
-const CATEGORIES = ['Conference', 'Training', 'Workshop', 'Webinar', 'Hackathon', 'Cultural'];
-const ROLES = ['SuperAdmin', 'Organiser', 'Participant'];
+const CATEGORIES = ['Conference', 'Training', 'Workshop', 'Webinar', 'Hackathon'];const ROLES = ['SuperAdmin', 'Organiser', 'Participant'];
 const $app = document.getElementById('app');
 const $nav = document.getElementById('nav');
 const $foot = document.getElementById('side-foot');
