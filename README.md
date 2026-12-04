@@ -1,88 +1,99 @@
 # XYZ Events – Event Management System
 
-Full-stack **.NET 8** capstone: a secure event registration platform that replaces Excel/email/Teams tracking with
-roles, JWT login, capacity-controlled booking (with waitlist) and reports.
 
-![CI](https://github.com/<your-username>/<your-repo>/actions/workflows/ci.yml/badge.svg)
+## Problem Statement
+
+XYZ Events Pvt Ltd managed event registrations manually using Excel sheets, emails and Teams messages. This caused
+duplicate registrations, no seat or capacity control, no secure login or roles, and difficulty in tracking participants
+and generating reports. This project replaces that process with a digital Event Management System.
 
 ## Features
 
-| Module | What it does |
-|---|---|
-| **Users & roles** | Self-registration, login, password reset, profile update, change password. Roles: **SuperAdmin**, **Organiser**, **Participant**. JWT bearer auth + ASP.NET Core Identity, account lockout after 5 failed logins. |
-| **Events** | Create / edit / delete drafts, **publish**, cancel, categories (Conference, Training, Workshop, Webinar, Hackathon, Cultural), status lifecycle (Draft → Published → Cancelled / Completed). |
-| **Bookings** | Book a seat, cancel, booking history. **No duplicates** (unique index), **capacity enforced**, automatic **waitlist** with promotion when a seat frees up or capacity is raised. |
-| **Notifications** | In-app: booking confirmation, waitlist promotion, cancellation alerts, event reminders (background service). |
-| **Reports** | Dashboard (events, bookings, fill-rate, by-category, top events, users by role), per-event attendance report + CSV export, attendance check-in. |
+- **User management** – registration, login, password reset, profile update, JWT authentication, role-based authorization
+- **Roles** – Super Admin, Event Organiser, Participant
+- **Event management** – create, edit, delete, publish and cancel events; categories; capacity tracking; status lifecycle (Draft, Published, Cancelled, Completed)
+- **Booking management** – register for an event, cancel a booking, booking history, duplicate-booking prevention, capacity validation, automatic waitlist with promotion when a seat becomes free
+- **Notifications** – booking confirmation, waitlist promotion, cancellation alerts and event reminders (in-app)
+- **Reports** – dashboard (events, bookings, fill rate, category and top-event charts), per-event attendance report with CSV export, attendance check-in
 
-Who can do what:
+### Role permissions
 
-| | Participant | Organiser | SuperAdmin |
+| Action | Participant | Organiser | Super Admin |
 |---|:-:|:-:|:-:|
-| Browse / book / cancel own bookings | ✅ | ✅ | ✅ |
-| Create, edit, publish, cancel own events | | ✅ | ✅ (any event) |
-| View participants, mark attendance, dashboard | | ✅ (own events) | ✅ (all) |
-| Manage users and roles | | | ✅ |
+| Browse events, book and cancel own bookings | Yes | Yes | Yes |
+| Create, edit, publish and cancel events | – | Own events | All events |
+| View participants, mark attendance, dashboard | – | Own events | All events |
+| Manage users and roles | – | – | Yes |
 
-## Architecture
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | HTML, CSS, JavaScript single-page app (role-based UI), served by the API |
+| Backend | ASP.NET Core 8 Web API, Clean Architecture |
+| Authentication | JWT bearer tokens + ASP.NET Core Identity |
+| Data | Entity Framework Core, Repository + Unit of Work pattern, SQLite (development) / SQL Server (production) |
+| Testing | xUnit |
+| CI/CD | GitHub Actions |
+| Cloud | Azure App Service |
+
+## Project Structure
 
 ```
 src/
-  EventManagement.Domain          Entities + rules (Event, Booking, Notification), enums, roles. No dependencies.
-  EventManagement.Application     Use cases (services), DTOs, repository/UoW interfaces. Depends on Domain only.
-  EventManagement.Infrastructure  EF Core DbContext, repositories, Unit of Work, Identity, JWT, seeding.
-  EventManagement.Api             Controllers, middleware, DI, Swagger, health check, and the SPA in wwwroot/.
-tests/EventManagement.Tests       xUnit: domain, services (fakes), persistence (SQLite in-memory).
+  EventManagement.Domain          Entities, enums and business rules
+  EventManagement.Application     Services, DTOs, repository interfaces
+  EventManagement.Infrastructure  EF Core, repositories, Identity, JWT
+  EventManagement.Api             Controllers, middleware, SPA (wwwroot)
+tests/
+  EventManagement.Tests           Unit and persistence tests
+.github/workflows/                CI and deployment pipelines
 ```
 
-Details and key decisions: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Dependencies point inward: `Api -> Application -> Domain`, and `Infrastructure -> Application`.
 
-## Run locally
+## How to Run Locally
 
-Prerequisite: [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0).
+**Prerequisite:** [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)
 
 ```bash
+git clone https://github.com/UjasBanke/event-management-WIPRO.git
+cd event-management-WIPRO
 dotnet run --project src/EventManagement.Api
 ```
 
-Open **http://localhost:5080** (app) or **http://localhost:5080/swagger** (API docs).
-Development mode uses SQLite (`eventmanagement.db`), creates the schema, seeds roles and demo data automatically.
+Open **http://localhost:5080** in a browser. API documentation is available at **http://localhost:5080/swagger**.
 
-| Role | Email | Password |
-|---|---|---|
-| Super Admin | admin@xyzevents.com | Admin@12345 |
-| Organiser | organiser@xyzevents.com | Demo@12345 |
-| Participant | participant@xyzevents.com | Demo@12345 |
+In development mode the application creates a local SQLite database and loads demo data and demo users automatically.
+You can also register a new account (new accounts are Participants). A Super Admin can promote users to Organiser.
 
-(Demo passwords exist only in `appsettings.Development.json`; production has no default credentials.)
+### Run the tests
 
 ```bash
-dotnet test        # unit + persistence tests
+dotnet test
 ```
 
-## Configuration (no secrets in git)
+## Key Design Decisions
 
-| Setting (env var form) | Purpose |
-|---|---|
-| `Jwt__Key` | **Required.** JWT signing key, ≥ 32 chars. Auto-generated only in Development. |
-| `Seed__AdminEmail`, `Seed__AdminPassword` | First Super Admin (created only when both are set). |
-| `Database__Provider` | `Sqlite` (default) or `SqlServer` (Azure SQL). |
-| `ConnectionStrings__Default` | Connection string for the chosen provider. |
-| `Auth__ExposeResetToken` | `true` only in dev: returns the reset token instead of emailing it. |
-| `Swagger__Enabled`, `Cors__Origins__0` | Optional. |
-| `APPLICATIONINSIGHTS_CONNECTION_STRING` | Enables Application Insights when set. |
+- **Capacity control** – a user cannot book the same event twice (unique constraint). When an event is full, new bookings are placed on a waitlist; cancelling a confirmed booking promotes the first person on the waitlist.
+- **Concurrency safety** – events carry a version token, so two people booking the last seat at the same time cannot overbook the event.
+- **Security** – passwords are hashed by ASP.NET Identity, accounts lock after repeated failed logins, endpoints are protected with role-based authorization, and ownership rules stop an Organiser from editing another Organiser's events.
+- **No secrets in source control** – all sensitive settings are supplied through environment variables or Azure App Settings.
 
 ## CI/CD
 
-* [`ci.yml`](.github/workflows/ci.yml) – every push/PR: restore → build (Release) → test → upload results/coverage → publish artifact. Fails on test failure.
-* [`deploy-azure.yml`](.github/workflows/deploy-azure.yml) – on merge to `main`: build + test → deploy to Azure App Service → `/health` smoke test.
+- **CI workflow** (`ci.yml`) – on every push and pull request: restore packages, build in Release, run unit tests, upload test results and coverage, publish the build artifact. The workflow fails if any test fails.
+- **Deployment workflow** (`deploy-azure.yml`) – builds, tests and deploys the application to Azure App Service, then checks the `/health` endpoint.
 
-Azure setup: [docs/AZURE_DEPLOYMENT.md](docs/AZURE_DEPLOYMENT.md). Git workflow: [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md). Demo script: [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
+## API Overview
 
-## API overview
+| Area | Endpoints |
+|---|---|
+| Auth | `POST /api/auth/register`, `login`, `forgot-password`, `reset-password`; `GET/PUT /api/auth/me`; `POST /api/auth/change-password` |
+| Events | `GET /api/events`, `GET /api/events/{id}`, `POST /api/events`, `PUT /api/events/{id}`, `DELETE /api/events/{id}`, `POST /api/events/{id}/publish`, `cancel`, `book`, `GET /api/events/{id}/participants` |
+| Bookings | `GET /api/bookings/mine`, `DELETE /api/bookings/{id}`, `POST /api/bookings/{id}/attendance` |
+| Reports | `GET /api/reports/dashboard`, `GET /api/reports/events/{id}/attendance` (and `.csv`) |
+| Users | `GET/POST /api/users`, `PUT /api/users/{id}/role`, `PUT /api/users/{id}/active` |
+| Notifications | `GET /api/notifications`, `POST /api/notifications/{id}/read` |
+| Health | `GET /health` |
 
-`POST /api/auth/register|login|forgot-password|reset-password` · `GET/PUT /api/auth/me` · `POST /api/auth/change-password`
-`GET /api/events` · `GET /api/events/{id}` · `POST /api/events` · `PUT /api/events/{id}` · `POST /api/events/{id}/publish|cancel|book` · `DELETE /api/events/{id}` · `GET /api/events/{id}/participants`
-`GET /api/bookings/mine` · `DELETE /api/bookings/{id}` · `POST /api/bookings/{id}/attendance`
-`GET /api/reports/dashboard` · `GET /api/reports/events/{id}/attendance[.csv]`
-`GET/POST /api/users` · `PUT /api/users/{id}/role|active` · `GET /api/notifications` · `POST /api/notifications/{id}/read` · `GET /health`
